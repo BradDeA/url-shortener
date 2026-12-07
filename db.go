@@ -1,1 +1,1 @@
-/* nothing yet */
+package main
