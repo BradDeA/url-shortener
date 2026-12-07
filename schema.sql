@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS shortened_urls (
+    base TEXT NOT NULL,
+    hash TEXT UNIQUE NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
