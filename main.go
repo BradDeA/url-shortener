@@ -7,6 +7,7 @@ import (
 	"log"
 	"math/rand"
 	"net/http"
+	"net/url"
 	"os"
 
 	_ "modernc.org/sqlite"
@@ -41,6 +42,7 @@ func main() {
 	}
 
 	mux.HandleFunc("POST /shorten", shortenHandler(db))
+	mux.HandleFunc("GET /{hash}", redirectHandler(db))
 
 	http.ListenAndServe(":8080", mux)
 }
@@ -56,23 +58,44 @@ func Hash(length int) string {
 
 func shortenHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// 1. Decode JSON from r.Body into shortenRequest
 		req := request{}
 		err := json.NewDecoder(r.Body).Decode(&req)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		// 2. Generate a hash with Hash(6)
+
+		parsedURL, err := url.ParseRequestURI(req.URL)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if parsedURL.Scheme != "https" && parsedURL.Scheme != "http" || parsedURL.Host == "" {
+			http.Error(w, "Invalid URL", http.StatusBadRequest)
+			return
+		}
+
 		hash := Hash(10)
-		// 3. Insert into shortened_urls with db.Exec
 		_, err = db.Exec("INSERT INTO shortened_urls (base, hash) VALUES (?, ?)", req.URL, hash)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		// 4. Write JSON response with shortenResponse
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(response{ShortURL: "http://localhost:8080/" + hash})
+	}
+}
+
+func redirectHandler(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var baseURL string
+		hash := r.PathValue("hash")
+		err := db.QueryRow("SELECT base FROM shortened_urls WHERE hash = ?", hash).Scan(&baseURL)
+		if err != nil {
+			http.Error(w, "URL not found", http.StatusNotFound)
+			return
+		}
+		http.Redirect(w, r, baseURL, http.StatusFound)
+
 	}
 }
